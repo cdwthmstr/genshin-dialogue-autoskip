@@ -12,6 +12,7 @@
 - [Configuration](#configuration)
 - [Controls](#controls)
 - [How It Works](#how-it-works)
+- [Security and Account Risk](#security-and-account-risk)
 - [Troubleshooting](#troubleshooting)
 - [Gamepad Support](#gamepad-support)
 - [Contributing](#contributing)
@@ -35,7 +36,7 @@ The script includes human-like behavior patterns with randomized timing and occa
 - **Easy Controls**: Simple F-key controls for starting, pausing, and stopping
 - **Safe Operation**: Only activates when Genshin Impact is the active window
 - **Loading Screen Detection**: Prevents actions during loading screens
-- **One-Click Setup**: Automated installation script with dependency management
+- **Isolated Setup**: Project-local Python virtual environment
 
 ## 📦 Requirements
 
@@ -43,11 +44,11 @@ The script includes human-like behavior patterns with randomized timing and occa
 - **OS**: Windows (with win32api support)
 - **Python**: 3.11 or higher
 - **Display**: Primary monitor (multi-monitor setups should have game on primary display)
-- **Privileges**: Administrator rights (required for key emulation)
+- **Privileges**: Standard user account; administrator access is not requested
 
 ### Software Requirements
 - Python 3.11+
-- [uv](https://github.com/astral-sh/uv) package manager (auto-installed by run.bat)
+- [uv](https://docs.astral.sh/uv/) package manager, installed separately
 - Genshin Impact installed and running
 
 ### In-Game Settings
@@ -55,41 +56,23 @@ The script includes human-like behavior patterns with randomized timing and occa
 
 ## 🚀 Installation
 
-### Option 1: Automated Setup (Recommended)
+### Recommended Setup
 
-1. **Download** this repository or clone it:
+1. Install Python 3.11 or later and install `uv` using its official installation instructions. Verify its source before installing it; `run.bat` does not install tools.
+
+2. Clone this repository and enter its directory:
    ```bash
-   git clone https://github.com/1hubert/genshin-dialogue-autoskip.git
+   git clone https://github.com/cdwthmstr/genshin-dialogue-autoskip.git
    cd genshin-dialogue-autoskip
    ```
 
-2. **Right-click** `run.bat` and select **"Run as administrator"**
-   - The script will automatically:
-     - Check for Administrator privileges
-     - Verify Python installation
-     - Install `uv` package manager if needed
-     - Install all dependencies
-     - Launch the application
-
-### Option 2: Manual Setup
-
-1. **Install Python 3.11+** from [python.org](https://www.python.org/downloads/)
-   - ✅ Make sure to check "Add Python to PATH" during installation
-
-2. **Install uv** package manager:
+3. Create the project virtual environment and install the locked dependencies:
    ```bash
-   pip install uv
+   uv sync --locked
    ```
+   `uv` creates `.venv` in the project directory. The lockfile records artifact hashes; review dependency changes before syncing.
 
-3. **Install dependencies**:
-   ```bash
-   uv sync
-   ```
-
-4. **Run the script** with Admin privileges:
-   ```bash
-   uv run autoskip_dialogue.py
-   ```
+4. Start the tool with `run.bat` or `uv run --locked autoskip_dialogue.py`. Neither command elevates privileges.
 
 ## 📖 Usage
 
@@ -98,13 +81,12 @@ The script includes human-like behavior patterns with randomized timing and occa
 1. **Launch Genshin Impact** and ensure it's running on your primary display
 
 2. **Run the script**:
-   - Right-click `run.bat` → **"Run as administrator"**, or
-   - Run `autoskip_dialogue.py` with admin privileges
+   - Run `run.bat`, or
+   - Run `uv run --locked autoskip_dialogue.py`
 
 3. **Verify Resolution**:
    - On first run, the script will auto-detect your screen resolution
-   - Confirm the displayed resolution is correct
-   - Resolution is saved to `.env` for future runs
+   - If needed, check or correct `WIDTH` and `HEIGHT` in the ignored project-local `.env` file
 
 4. **Start Auto-Skip**:
    - Press **F8** to activate auto-skip
@@ -133,17 +115,21 @@ The console will display the current status:
 
 ### Environment Variables
 
-The script creates a `.env` file to store configuration:
+The script stores configuration in a project-local `.env` file, which is ignored by Git. It creates or updates the file on first launch. To set it up manually, copy `.env.example` to `.env` and use your display resolution:
 
 ```env
 WIDTH=1920
 HEIGHT=1080
+CONFIRM_BUTTON=f
+DEVICE=mnk
 ```
 
 - **WIDTH**: Screen width in pixels (auto-detected)
 - **HEIGHT**: Screen height in pixels (auto-detected)
+- **CONFIRM_BUTTON**: One-character in-game interaction key
+- **DEVICE**: `mnk` (mouse and keyboard; only supported option in this version)
 
-You can manually edit `.env` if the auto-detection is incorrect.
+You can edit `.env` if the auto-detected resolution is incorrect. Do not put secrets in this configuration file.
 
 ### Supported Resolutions
 
@@ -173,18 +159,22 @@ To mimic human interaction:
 
 ### Safety Features
 
-- **Admin Check**: Verifies administrator privileges before running
-- **Python Check**: Confirms Python installation and version
+- **Setup Isolation**: Uses dependencies from the project virtual environment
+- **Configuration Validation**: Checks resolution, input key, and supported device before starting
 - **Error Handling**: Gracefully handles errors with informative messages
-- **Retry Logic**: Offers retry option if execution fails
+
+## Security and Account Risk
+
+The application does not intentionally make network requests, collect credentials, or modify game files. While running, it listens for global hotkeys and reads screen pixels; it sends keypresses only when the foreground window title exactly matches `Genshin Impact`. Review the source and dependencies before installing. Static inspection and tests cannot guarantee that the application or third-party packages are risk-free.
+
+Third-party automation may violate Genshin Impact's Terms of Service and could lead to account penalties, including a ban. This account-policy risk is separate from computer security.
 
 ## 🐛 Troubleshooting
 
 ### Common Issues
 
 #### Script won't start
-- **Solution**: Ensure you're running as Administrator
-- Right-click `run.bat` → "Run as administrator"
+- **Solution**: Run `uv sync --locked` from the project directory, then try `run.bat` again
 
 #### "Python is not installed" error
 - **Solution**: Install Python 3.11+ from [python.org](https://www.python.org/downloads/)
@@ -206,7 +196,7 @@ To mimic human interaction:
 
 #### Key presses not working
 - **Check**:
-  - Script is running with Administrator privileges
+   - The project virtual environment is set up
   - No other programs are intercepting keyboard input
   - Genshin Impact has focus
 
@@ -214,10 +204,9 @@ To mimic human interaction:
 
 | Error | Meaning | Solution |
 |-------|---------|----------|
-| "This script requires Administrator privileges" | Not running as admin | Run as administrator |
-| "Python is not installed or not in PATH" | Python not found | Install Python and add to PATH |
-| "Failed to install uv" | Network or permission issue | Check internet connection, try manual install |
-| "Script exited with error code: X" | Runtime error | Check console for details, retry with F8 |
+| "The project virtual environment was not found" | Dependencies are not set up | Run `uv sync --locked` from the project directory |
+| "Project dependencies are missing" | A required package is unavailable | Run `uv sync --locked`, then launch again |
+| "WIDTH and HEIGHT must be positive whole numbers" | Invalid display configuration | Correct the values in `.env` or remove them to re-detect |
 
 ### Getting Help
 
@@ -225,8 +214,7 @@ If you encounter issues:
 
 1. Check the console output for error messages
 2. Verify all requirements are met
-3. Try running with `--verbose` flag (if available)
-4. Open an issue on GitHub with:
+3. Open an issue on GitHub with:
    - Error message
    - Python version
    - Screen resolution
@@ -254,7 +242,7 @@ Contributions are welcome! Here's how you can help:
    ```bash
    uvx ruff check .
    uvx ruff format .
-   uvx mypy autoskip_dialogue.py
+   uvx --with types-pywin32 --with types-PyAutoGUI mypy autoskip_dialogue.py
    ```
 
 ### Pull Request Guidelines

@@ -1,22 +1,12 @@
 import os
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
 from random import randint, uniform
 from threading import Thread
 from time import perf_counter, sleep
-from typing import Union
-from win32api import GetSystemMetrics  # type: ignore[import-untyped]
 
-from pyautogui import getActiveWindowTitle, press, pixel  # type: ignore[import-untyped]
-from pynput.keyboard import Key, KeyCode, Listener  # type: ignore[import-untyped]
-from dotenv import find_dotenv, load_dotenv, set_key  # type: ignore[import-not-found]
-
-# Initial setup
-os.system("cls")
-load_dotenv()
-print("\n" + "=" * 60)
-print("  GENSHIN IMPACT - DIALOGUE AUTO-SKIPPER")
-print("=" * 60)
-print("  Version 1.0 | Keyboard & Mouse Edition")
-print("=" * 60 + "\n")
+CONFIG_PATH = Path(__file__).resolve().with_name(".env")
 
 
 COORDS = {
@@ -53,14 +43,14 @@ COORDS = {
 }
 
 
-def width_adjust(x: int) -> int:
+def width_adjust(x: int, screen_width: int) -> int:
     """Adjust variables to the width of the screen."""
-    return int(x / 1920 * SCREEN_WIDTH)
+    return int(x / 1920 * screen_width)
 
 
-def height_adjust(y: int) -> int:
+def height_adjust(y: int, screen_height: int) -> int:
     """Adjust variables to the height of the screen."""
-    return int(y / 1080 * SCREEN_HEIGHT)
+    return int(y / 1080 * screen_height)
 
 
 def get_position_right(
@@ -94,8 +84,8 @@ def get_position_left(hdpos_x: int, doublehdpos_x: int, SCREEN_WIDTH: int) -> in
 
 
 # Check if screen is 16:9 ratio
-def is_screen_default_ratio() -> bool:
-    if SCREEN_WIDTH > 1920 and float(int(SCREEN_HEIGHT) / int(SCREEN_WIDTH)) != float(0.5625):
+def is_screen_default_ratio(screen_width: int, screen_height: int) -> bool:
+    if screen_width > 1920 and screen_height / screen_width != 0.5625:
         return False
     else:
         return True
@@ -106,15 +96,15 @@ def get_pixel(device: str, res: tuple[int,int], name: str):
     override: dict = {}
     if res in COORDS[device]:
         override = COORDS[device].get(res, {})
-    elif not is_screen_default_ratio():
+    elif not is_screen_default_ratio(res[0], res[1]):
         override = COORDS[device].get("wide_screen", {})
 
     merged = {**base, **override}
 
     if merged[name][0] == "width_adjust":
-        return width_adjust(merged[name][1])
+        return width_adjust(merged[name][1], res[0])
     if merged[name][0] == "height_adjust":
-        return height_adjust(merged[name][1])
+        return height_adjust(merged[name][1], res[1])
     if merged[name][0] == "get_position_left":
         x = get_position_left(merged[name][1], merged[name][2], res[0])
         if x > 231:
@@ -128,65 +118,73 @@ def get_pixel(device: str, res: tuple[int,int], name: str):
     raise ValueError(f"Unknown coord handler: {merged[name][0]} for {device}.{name}")
 
 
+@dataclass(frozen=True)
+class Configuration:
+    screen_width: int
+    screen_height: int
+    confirm_button: str
+    device: str
 
-# Check if either screen dimension is missing from .env
-if os.environ.get("WIDTH", "") == "" or os.environ.get("HEIGHT", "") == "" or os.environ.get("CONFIRM_BUTTON", "") == "" or os.environ.get("DEVICE", "") == "":
-    # Detect and set screen dimensions
-    SCREEN_WIDTH = GetSystemMetrics(0)
-    SCREEN_HEIGHT = GetSystemMetrics(1)
-    CONFIRM_BUTTON = "f" # F by default
-    DEVICE = "mnk" # mouse n keyboard by default
 
-    print(f"  Resolution: {SCREEN_WIDTH}x{SCREEN_HEIGHT}\n")
+def validate_configuration(values: Mapping[str, str | None]) -> Configuration:
+    """Convert and validate the supported environment settings."""
+    try:
+        screen_width = int(values["WIDTH"] or "")
+        screen_height = int(values["HEIGHT"] or "")
+    except (KeyError, ValueError) as exc:
+        raise ValueError("WIDTH and HEIGHT must be positive whole numbers.") from exc
 
-    #while True:
-    #    temp_conf_device = str(input("Select device!\n1: Mouse and keyboard\n2: gamepad (xbox, dualshock) UNDER DEVELOPMENT\nEnter the number of your chosen device type: "))
-    #    if temp_conf_device == "1":
-    #        DEVICE = "mnk"
-    #        break
-    #    elif temp_conf_device == "2":
-    #        DEVICE = "gamepad"
-    #        break
-    #    else:
-    #        print("Incorrect format. Make sure it's only 1 character.")
+    if screen_width <= 0 or screen_height <= 0:
+        raise ValueError("WIDTH and HEIGHT must be positive whole numbers.")
 
-    while True:
-        temp_conf_btn = str(input("Enter your in game interaction key (f.e: F):"))
-        if len(temp_conf_btn) == 1:
-            CONFIRM_BUTTON = str(temp_conf_btn.lower())
-            break
-        else:
-            print("Incorrect format. Make sure it's only 1 character.")
+    confirm_button = (values.get("CONFIRM_BUTTON") or "").strip().lower()
+    if len(confirm_button) != 1:
+        raise ValueError("CONFIRM_BUTTON must be exactly one character.")
 
-    # Write changes to .env file
-    dotenv_file = find_dotenv()
-    if dotenv_file:
-        set_key(dotenv_file, "WIDTH", str(SCREEN_WIDTH), quote_mode="never")
-        set_key(dotenv_file, "HEIGHT", str(SCREEN_HEIGHT), quote_mode="never")
-        set_key(dotenv_file, "CONFIRM_BUTTON", str(CONFIRM_BUTTON), quote_mode="never")
-        set_key(dotenv_file, "DEVICE", str(DEVICE), quote_mode="never")
-    else:
-        # Create .env file if it doesn't exist
-        with open(".env", "w") as f:
-            f.write(f"WIDTH={SCREEN_WIDTH}\n")
-            f.write(f"HEIGHT={SCREEN_HEIGHT}\n")
-            f.write(f"CONFIRM_BUTTON={CONFIRM_BUTTON}\n")
-            f.write(f"DEVICE={DEVICE}\n")
-else:
-    # Read screen dimensions from .env
-    width_str = os.getenv("WIDTH")
-    height_str = os.getenv("HEIGHT")
-    if width_str is None or height_str is None:
-        raise ValueError("WIDTH or HEIGHT environment variable is None")
-    SCREEN_WIDTH = int(width_str)
-    SCREEN_HEIGHT = int(height_str)
+    device = (values.get("DEVICE") or "").strip().lower()
+    if device != "mnk":
+        raise ValueError("DEVICE must be 'mnk'; gamepad support is not available in this version.")
 
-    CONFIRM_BUTTON = os.getenv("CONFIRM_BUTTON")
-    DEVICE = os.getenv("DEVICE")
+    return Configuration(screen_width, screen_height, confirm_button, device)
 
-    print(f"Current resolution: {SCREEN_WIDTH}x{SCREEN_HEIGHT}\nChosen device: {DEVICE}\nCurrent interaction key: {CONFIRM_BUTTON}")
 
-res = (SCREEN_WIDTH, SCREEN_HEIGHT)
+def load_configuration(input_func: Callable[[str], str] = input) -> Configuration:
+    """Load project-local settings, prompting only for missing values."""
+    from dotenv import dotenv_values, set_key  # type: ignore[import-not-found]
+
+    file_values = {key: value for key, value in dotenv_values(CONFIG_PATH).items() if value is not None}
+    values = dict(file_values)
+    values.update(os.environ)
+    values_to_save: dict[str, str] = {}
+
+    if not values.get("WIDTH") or not values.get("HEIGHT"):
+        try:
+            from win32api import GetSystemMetrics  # type: ignore[import-untyped]
+        except ImportError as exc:
+            raise RuntimeError("Screen resolution detection requires the project dependencies on Windows.") from exc
+        values["WIDTH"] = str(GetSystemMetrics(0))
+        values["HEIGHT"] = str(GetSystemMetrics(1))
+        values_to_save.update({"WIDTH": values["WIDTH"], "HEIGHT": values["HEIGHT"]})
+
+    if not values.get("CONFIRM_BUTTON"):
+        print("Enter your in-game interaction key (for example: F).")
+        while True:
+            button = input_func("Interaction key: ").strip()
+            if len(button) == 1:
+                values["CONFIRM_BUTTON"] = button.lower()
+                values_to_save["CONFIRM_BUTTON"] = button.lower()
+                break
+            print("Enter exactly one character.")
+
+    if not values.get("DEVICE"):
+        values["DEVICE"] = "mnk"
+        values_to_save["DEVICE"] = "mnk"
+    configuration = validate_configuration(values)
+
+    for key, value in values_to_save.items():
+        set_key(str(CONFIG_PATH), key, value, quote_mode="never")
+
+    return configuration
 
 
 def random_f_key_interval() -> float:
@@ -228,7 +226,7 @@ class MainStatus:
 main_status = MainStatus()
 
 
-def on_press(key: Union[Key, KeyCode, None]) -> None:
+def on_press(key: object) -> bool | None:
     """
     Start, stop, or exit the program based on the key pressed.
     :param key: The key pressed.
@@ -253,10 +251,59 @@ def on_press(key: Union[Key, KeyCode, None]) -> None:
         print("\n" + "=" * 50)
         print("  Shutting down... Goodbye!")
         print("=" * 50 + "\n")
-        exit()
+        return False
 
 
-def main() -> None:
+def is_dialogue_playing(
+    configuration: Configuration, pixel_fn: Callable[[int, int], tuple[int, int, int]]
+) -> tuple[bool, bool]:
+    """Detect the autoplay indicator using an injected pixel reader."""
+    res = (configuration.screen_width, configuration.screen_height)
+    try:
+        current_pixel = pixel_fn(
+            get_pixel(configuration.device, res, "PLAYING_ICON_X"),
+            get_pixel(configuration.device, res, "PLAYING_ICON_Y"),
+        )
+        return current_pixel == (236, 229, 216), False
+    except Exception:
+        return False, False
+
+
+def is_dialogue_option_available(
+    configuration: Configuration, pixel_fn: Callable[[int, int], tuple[int, int, int]]
+) -> tuple[bool, bool]:
+    """Detect dialogue choices while ignoring the white loading screen."""
+    res = (configuration.screen_width, configuration.screen_height)
+    try:
+        if pixel_fn(
+            get_pixel(configuration.device, res, "LOADING_SCREEN_X"),
+            get_pixel(configuration.device, res, "LOADING_SCREEN_Y"),
+        ) == (255, 255, 255):
+            return False, False
+
+        for icon_y in ("DIALOGUE_ICON_LOWER_Y", "DIALOGUE_ICON_HIGHER_Y"):
+            if pixel_fn(
+                get_pixel(configuration.device, res, "DIALOGUE_ICON_X"),
+                get_pixel(configuration.device, res, icon_y),
+            ) == (255, 255, 255):
+                return True, True
+
+        return False, False
+    except Exception:
+        return False, False
+
+
+def is_genshin_impact_active(active_window_title: Callable[[], str | None]) -> bool:
+    """Return whether Genshin Impact is the foreground window."""
+    return active_window_title() == "Genshin Impact"
+
+
+def run_loop(
+    configuration: Configuration,
+    pixel_fn: Callable[[int, int], tuple[int, int, int]],
+    press_fn: Callable[[str], object],
+    active_window_title: Callable[[], str | None],
+) -> None:
     """
     Automatically press F key when dialogue is detected in Genshin Impact.
     Uses original dialogue detection logic but replaces clicks with F key presses.
@@ -264,39 +311,6 @@ def main() -> None:
     :return: None
     """
 
-    def is_genshin_impact_active() -> bool:
-        """Check if Genshin Impact is the active window."""
-        title = getActiveWindowTitle()
-        return bool(title == "Genshin Impact")
-
-    def is_dialogue_playing() -> tuple[bool, bool]:
-        """Check if dialogue is currently playing (autoplay button visible)."""
-        try:
-            current_pixel = pixel(get_pixel(DEVICE, res, "PLAYING_ICON_X"), get_pixel(DEVICE, res, "PLAYING_ICON_Y"))
-            return bool(current_pixel == (236, 229, 216)), False
-        except Exception:
-            return False, False
-
-    def is_dialogue_option_available() -> tuple[bool, bool]:
-        """Check if dialogue options are available."""
-        try:
-            # Confirm loading screen is not white
-            if pixel(get_pixel(DEVICE, res, "LOADING_SCREEN_X"), get_pixel(DEVICE, res, "LOADING_SCREEN_Y")) == (255, 255, 255):
-                return False, False
-
-            # Check if lower dialogue icon pixel is white
-            if pixel(get_pixel(DEVICE, res, "DIALOGUE_ICON_X"), get_pixel(DEVICE, res, "DIALOGUE_ICON_LOWER_Y")) == (255, 255, 255):
-                return True, True
-
-            # Check if higher dialogue icon pixel is white
-            if pixel(get_pixel(DEVICE, res, "DIALOGUE_ICON_X"), get_pixel(DEVICE, res, "DIALOGUE_ICON_HIGHER_Y")) == (255, 255, 255):
-                return True, True
-
-            return False, False
-        except Exception:
-            return False, False
-
-    main_status.status = "pause"
     last_f_press = 0.0
     next_f_interval = random_f_key_interval()
 
@@ -328,13 +342,14 @@ def main() -> None:
             break
 
         # Only proceed if Genshin Impact is active
-        if not is_genshin_impact_active():
+        if not is_genshin_impact_active(active_window_title):
             sleep(0.5)
             continue
 
         # Check if dialogue is active (either playing or options available)
-        dialogue_active = is_dialogue_playing()[0] or is_dialogue_option_available()[0]
-        options_available = is_dialogue_option_available()[1]
+        dialogue_playing = is_dialogue_playing(configuration, pixel_fn)[0]
+        options_available = is_dialogue_option_available(configuration, pixel_fn)[1]
+        dialogue_active = dialogue_playing or options_available
 
         if not dialogue_active:
             sleep(0.1)
@@ -355,11 +370,11 @@ def main() -> None:
         if current_time - last_f_press >= next_f_interval:
             try:
                 if not options_available:
-                    press("f")
+                    press_fn("f")
                 else:
-                    press(CONFIRM_BUTTON)
-            except Exception as e:
-                print(f"\n  Error pressing {CONFIRM_BUTTON} key: {e}")
+                    press_fn(configuration.confirm_button)
+            except Exception:
+                print("\n  Unable to send the configured interaction key.")
 
             # Set up next F press timing
             last_f_press = current_time
@@ -369,8 +384,36 @@ def main() -> None:
         sleep(0.05)
 
 
-if __name__ == "__main__":
-    Thread(target=main).start()
+def main() -> None:
+    """Load settings and start the Windows-only input hooks."""
+    try:
+        from pyautogui import getActiveWindowTitle, pixel, press  # type: ignore[import-untyped]
+        from pynput.keyboard import Listener  # type: ignore[import-untyped]
+    except ImportError as exc:
+        raise RuntimeError("Project dependencies are missing. Follow the setup steps in README.md.") from exc
 
+    print("\n" + "=" * 60)
+    print("  GENSHIN IMPACT - DIALOGUE AUTO-SKIPPER")
+    print("=" * 60)
+    print("  Version 1.0 | Keyboard & Mouse Edition")
+    print("=" * 60 + "\n")
+
+    configuration = load_configuration()
+    main_status.status = "pause"
+    print("Configuration loaded.")
+
+    worker = Thread(
+        target=run_loop,
+        args=(configuration, pixel, press, getActiveWindowTitle),
+    )
+    worker.start()
     with Listener(on_press=on_press) as listener:
         listener.join()
+    worker.join()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (RuntimeError, ValueError) as exc:
+        raise SystemExit(f"[ERROR] {exc}") from exc
